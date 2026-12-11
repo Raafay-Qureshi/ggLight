@@ -103,7 +103,10 @@ class DmxController {
     const dev = driver && driver.dev;
     if (dev) {
       const markDisconnected = () => {
-        this.connected = false;
+        // Ignore late events from a driver that reconnect() already replaced.
+        if (this.dmx.universes[this.universe] === driver) {
+          this.connected = false;
+        }
       };
       dev.once('close', markDisconnected);
       dev.on('error', err => {
@@ -129,16 +132,29 @@ class DmxController {
   // from a bumped/replugged USB cable without needing to restart the server.
   async reconnect() {
     const existing = this.dmx.universes[this.universe];
-    if (existing && typeof existing.close === 'function') {
-      try {
-        existing.close(() => {});
-      } catch {
-        // ignore - device may already be gone
-      }
-    }
     delete this.dmx.universes[this.universe];
     this.connected = false;
     this.portPath = null;
+
+    if (existing && typeof existing.close === 'function') {
+      // Wait for the serial port handle to finish closing before reopening
+      // the same COM port (Windows holds an exclusive lock until close completes).
+      await new Promise(resolve => {
+        let done = false;
+        const finish = () => {
+          if (done) return;
+          done = true;
+          clearTimeout(timer);
+          resolve();
+        };
+        const timer = setTimeout(finish, 1000);
+        try {
+          existing.close(finish);
+        } catch {
+          finish();
+        }
+      });
+    }
 
     return this.connect();
   }
@@ -205,8 +221,12 @@ class DmxController {
     this.brightness = Math.min(1, Math.max(0, Number(fraction)));
     // Left running intentionally - brightness should dim an active effect
     // too, not cancel it. The effect's own tick will pick up the new
-    // this.brightness on its next frame.
-    this.pushFrame();
+    // this.brightness on its next frame without flashing stale fixtureColors.
+    if (this.effectName) {
+      this.scheduleSave();
+    } else {
+      this.pushFrame();
+    }
   }
 
   // Immediately kill all channels, bypassing whatever colors/brightness are
