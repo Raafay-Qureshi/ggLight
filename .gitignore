@@ -2,3 +2,4 @@ node_modules/
 *.log
 state.json
 settings.json
+schedule.json

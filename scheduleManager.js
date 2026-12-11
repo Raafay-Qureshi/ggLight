@@ -34,10 +34,16 @@ const DEFAULT_SCHEDULE = {
 };
 
 function loadSchedule() {
+  const fallback = JSON.parse(JSON.stringify(DEFAULT_SCHEDULE));
   try {
-    return JSON.parse(fs.readFileSync(SCHEDULE_FILE, 'utf8'));
+    const saved = JSON.parse(fs.readFileSync(SCHEDULE_FILE, 'utf8'));
+    return {
+      ...fallback,
+      ...saved,
+      hours: { ...fallback.hours, ...(saved && saved.hours) },
+    };
   } catch {
-    return JSON.parse(JSON.stringify(DEFAULT_SCHEDULE));
+    return fallback;
   }
 }
 
